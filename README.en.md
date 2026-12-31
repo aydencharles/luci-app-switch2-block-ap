@@ -51,7 +51,7 @@ ssh root@192.168.31.2 'cd /tmp/switch2-block-src && sh install.sh root'
 
 Refresh LuCI or sign in again. The script installs files directly and registers a startup service. No APK entry appears in the package manager. Keep the local source directory for removal.
 
-### Upgrade from the single-device edition
+### Upgrade an earlier version
 
 Copy the new files as above and replace the last install command with the following command. This preserves the registered MAC, PS5 address, active rules and counters. Hard-refresh LuCI before editing the list.
 
@@ -61,7 +61,7 @@ ssh root@192.168.31.2 'cd /tmp/switch2-block-src && sh install.sh root --upgrade
 
 ## Setup
 
-Open **Network → Switch 2 联网保护** in LuCI. The interface is in Chinese. The screenshot shows two sample entries before saving.
+Open **Network → Switch 2 联网保护** in LuCI. The interface is in Chinese. The screenshot shows two sample entries before saving, with optional LAN access selected.
 
 ![LuCI setup form with two wireless MACs sharing one PS5 LAN IP](docs/images/setup.png)
 
@@ -69,6 +69,14 @@ Open **Network → Switch 2 联网保护** in LuCI. The interface is in Chinese.
 2. Enter the reserved PS5 IPv4 address under **共用 PS5 内网 IP**. Click **保存并启用** (Save and enable). Check the rule status for each MAC. Removing or replacing an address and saving ends protection for that address. The devices share a PS5 destination and have independent counters.
 3. With the Internet uplink disconnected and the LAN active, check all four indicators for bridge rules, dedicated DNS, the test page and startup.
 4. Connect the Switch 2 to this AP. Leave IP assignment automatic and set both DNS fields manually to `192.168.31.2`. Enter the PS5 address manually in the streaming client. The rules block discovery broadcasts.
+
+### Optional LAN access
+
+By default, only the selected PS5 and essential services are allowed. To reach the consoles directly from a computer, phone or NAS, select **允许内网互访** (Allow LAN access) and click **保存并启用**. This applies to every registered MAC. Upgrading a policy without this setting leaves the option off.
+
+- This allows IPv4 traffic in both directions with `192.168.31.3` through `192.168.31.254`, including connections initiated by a console. Enable this only on trusted networks. Avoid LAN proxies that can relay traffic to the Internet.
+- The gateway at `.1` and AP at `.2` keep their existing restrictions. The rules still block direct Internet access, IPv6 and broadcast or multicast discovery.
+- Enter the console’s current IPv4 address and service port in your client. Refresh the status and check **其他内网** (Other LAN) for replies. PS5 traffic still counts separately under **发往 PS5**.
 
 ## Verification
 
@@ -83,14 +91,14 @@ Run a basic connection test, then click **刷新状态** (Refresh status). The e
 | **发往 PS5** (packets to PS5) stays at zero | Compare the current PS5 IPv4 address with the address in the streaming client. |
 | **已拦截** (dropped packets) increases | Traffic is hitting the drop rule. Verify public IPv4 and IPv6 separately. |
 
-The first three counters in each row count packets. The last two count new connections. Reloading the rules resets the counters. A successful basic connection test confirms a local response only. Speed and NAT tests may still fail.
+The first four counters in each row count packets. The last two count new connections. Reloading the rules resets the counters. A successful basic connection test confirms a local response only. Speed and NAT tests may still fail.
 
 **Check Internet isolation.** Disconnect all consoles. Keep their entries and add a separate row for a test device’s MAC on this Wi-Fi network. Disable cellular data and other connections. Restore the uplink and check that previously working direct public IPv4 connections, external DNS and public IPv6 connections (where available) fail. Confirm the drop count increases and the PS5 remains reachable. Disconnect the uplink again, remove the test device, save and check each console’s counters before deciding whether to reconnect the Internet.
 
 <details>
 <summary><strong>How does filtering work, and what can bypass it?</strong></summary>
 
-- The [controller](root/usr/libexec/switch2-block/control) matches the source MAC at the nftables `bridge prerouting` hook. It allows ARP, DHCP to specific destinations, the AP’s check services and IPv4 to the selected PS5. It drops other packets from the matched device, including IPv6.
+- The [controller](root/usr/libexec/switch2-block/control) matches the source MAC at the nftables `bridge prerouting` hook. By default it allows ARP, DHCP to specific destinations, the AP’s check services and IPv4 to the selected PS5. It drops other packets from the matched device, including IPv6.
 - [Dedicated services](root/usr/libexec/switch2-block/serve) answer the basic connection test. The plugin redirects the registered console’s DNS and HTTP requests to the AP’s dedicated ports.
 - Protection covers matching traffic that traverses the software bridge. A wired dock, another AP, a different MAC, hardware bypass or a stopped firewall can defeat that assumption. Consider adding an Internet block at the main gateway. Verify protection again after rebooting or updating firmware.
 
