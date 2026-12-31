@@ -6,7 +6,7 @@
 
 **简体中文** · [English](README.en.md)
 
-[v0.1.0 实验版](https://github.com/aydencharles/luci-app-switch2-block-ap/releases/tag/v0.1.0) · [安装](#安装) · [界面与配置](#界面与配置) · [验证](#验证) · [Credits](#credits) · [MIT](LICENSE)
+**实验版** · [安装](#安装) · [界面与配置](#界面与配置) · [验证](#验证) · [Credits](#credits) · [MIT](LICENSE)
 
 </div>
 
@@ -21,7 +21,7 @@
 
 ## 适用条件
 
-| 项目 | v0.1.0 的要求 |
+| 项目 | 当前要求 |
 | --- | --- |
 | 已测试平台 | 小米 AX1800（RM1800），OpenWrt 25.12.7 |
 | 主路由 | `192.168.31.1`，负责 DHCP |
@@ -34,17 +34,22 @@
 
 ## 安装
 
-1. 备份 AP 配置。下载 [安装包](https://github.com/aydencharles/luci-app-switch2-block-ap/releases/download/v0.1.0/luci-app-switch2-block-ap-0.1.0.tar.gz) 和 [SHA-256 校验文件](https://github.com/aydencharles/luci-app-switch2-block-ap/releases/download/v0.1.0/luci-app-switch2-block-ap-0.1.0.sha256)，放入 AP 的同一目录。
-2. 以 root 登录 AP，进入该目录。校验通过后才继续解压和安装。
+先备份 AP 配置。在装有 Git 和 OpenSSH 的电脑上克隆仓库，检查脚本后，把安装所需的源码复制到 AP。AP 无需联网。
 
 ```sh
-sha256sum -c luci-app-switch2-block-ap-0.1.0.sha256 &&
-tar -xzf luci-app-switch2-block-ap-0.1.0.tar.gz &&
-cd luci-app-switch2-block-ap-0.1.0 &&
-sh install.sh root
+git clone --depth 1 https://github.com/aydencharles/luci-app-switch2-block-ap.git
+cd luci-app-switch2-block-ap
+ssh root@192.168.31.2 'mkdir -p /tmp/switch2-block-src'
+scp -O -r root install.sh uninstall.sh root@192.168.31.2:/tmp/switch2-block-src/
 ```
 
-3. 刷新 LuCI，必要时重新登录。脚本直接安装文件并注册开机服务，软件包管理器中没有对应的 APK 记录。保留解压目录以便卸载。
+确认复制成功后，在电脑上运行安装命令。
+
+```sh
+ssh root@192.168.31.2 'cd /tmp/switch2-block-src && sh install.sh root'
+```
+
+刷新 LuCI，必要时重新登录。脚本直接安装文件并注册开机服务，软件包管理器中没有对应的 APK 记录。保留电脑上的源码目录以便卸载。
 
 ## 界面与配置
 
@@ -85,7 +90,13 @@ sh install.sh root
 
 ## 卸载
 
-先断开 Switch 2 的 Wi-Fi，在 LuCI 点击 **停用保护**，再进入原安装目录运行 `sh uninstall.sh`。策略文件 `/etc/switch2-block/policy.nft` 可能保留设备地址，提交问题时请勿上传原始配置。
+先断开 Switch 2 的 Wi-Fi，在 LuCI 点击 **停用保护**，再从电脑的源码目录执行以下命令。
+
+```sh
+ssh root@192.168.31.2 sh < uninstall.sh
+```
+
+策略文件 `/etc/switch2-block/policy.nft` 可能保留设备地址，提交问题时请勿上传原始配置。
 
 ## Credits
 

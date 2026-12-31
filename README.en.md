@@ -6,7 +6,7 @@
 
 [简体中文](README.md) · **English**
 
-[v0.1.0 pre-release](https://github.com/aydencharles/luci-app-switch2-block-ap/releases/tag/v0.1.0) · [Install](#install) · [Setup](#setup) · [Verification](#verification) · [Credits](#credits) · [MIT](LICENSE)
+**Experimental** · [Install](#install) · [Setup](#setup) · [Verification](#verification) · [Credits](#credits) · [MIT](LICENSE)
 
 </div>
 
@@ -21,7 +21,7 @@ When the main router provides the gateway and DHCP, Wi-Fi traffic can cross the 
 
 ## Requirements
 
-| Component | v0.1.0 requirements |
+| Component | Current requirements |
 | --- | --- |
 | Tested platform | Xiaomi AX1800 (RM1800), OpenWrt 25.12.7 |
 | Main router | `192.168.31.1`, serving DHCP |
@@ -34,17 +34,22 @@ The subnet and some interface names are hard-coded. The installer checks the AP 
 
 ## Install
 
-1. Back up the AP configuration. Copy the [archive](https://github.com/aydencharles/luci-app-switch2-block-ap/releases/download/v0.1.0/luci-app-switch2-block-ap-0.1.0.tar.gz) and [SHA-256 checksum](https://github.com/aydencharles/luci-app-switch2-block-ap/releases/download/v0.1.0/luci-app-switch2-block-ap-0.1.0.sha256) into the same directory on the AP.
-2. Log in to the AP as root. From that directory, verify the archive, extract it and run the installer.
+Back up the AP configuration. On a computer with Git and OpenSSH, clone the repository, review the scripts and copy the required files to the AP. The AP can stay offline.
 
 ```sh
-sha256sum -c luci-app-switch2-block-ap-0.1.0.sha256 &&
-tar -xzf luci-app-switch2-block-ap-0.1.0.tar.gz &&
-cd luci-app-switch2-block-ap-0.1.0 &&
-sh install.sh root
+git clone --depth 1 https://github.com/aydencharles/luci-app-switch2-block-ap.git
+cd luci-app-switch2-block-ap
+ssh root@192.168.31.2 'mkdir -p /tmp/switch2-block-src'
+scp -O -r root install.sh uninstall.sh root@192.168.31.2:/tmp/switch2-block-src/
 ```
 
-3. Refresh LuCI or sign in again. The script installs files directly and registers a startup service. No APK entry appears in the package manager. Keep the extracted directory for removal.
+After the files have transferred successfully, run the installer from the same computer.
+
+```sh
+ssh root@192.168.31.2 'cd /tmp/switch2-block-src && sh install.sh root'
+```
+
+Refresh LuCI or sign in again. The script installs files directly and registers a startup service. No APK entry appears in the package manager. Keep the local source directory for removal.
 
 ## Setup
 
@@ -85,7 +90,13 @@ The first three columns count packets. The last two count new connections. Reloa
 
 ## Uninstall
 
-Disconnect the Switch 2 from Wi-Fi and click **停用保护** (Disable protection) in LuCI. Run `sh uninstall.sh` from the extracted directory. The policy file at `/etc/switch2-block/policy.nft` can retain device addresses. Keep it out of public issue reports.
+Disconnect the Switch 2 from Wi-Fi and click **停用保护** (Disable protection) in LuCI. From the source directory on your computer, run the following command.
+
+```sh
+ssh root@192.168.31.2 sh < uninstall.sh
+```
+
+The policy file at `/etc/switch2-block/policy.nft` can retain device addresses. Keep it out of public issue reports.
 
 ## Credits
 
