@@ -1,0 +1,8 @@
+{
+  "admin/network/switch2-block": {
+    "title": "Switch 2 联网保护",
+    "order": 90,
+    "action": { "type": "view", "path": "switch2-block/main" },
+    "depends": { "acl": [ "luci-app-switch2-block" ] }
+  }
+}

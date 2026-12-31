@@ -1,0 +1,15 @@
+#!/bin/sh
+# Run only on the AX1800 management IPv4 address. Never offer DHCP or forward DNS.
+until ip -4 addr show dev br-lan 2>/dev/null | grep -q 'inet 192\.168\.31\.2/'; do sleep 2; done
+case "$1" in
+  dns)
+    exec /usr/sbin/dnsmasq -k -C /dev/null -x /var/run/switch2-block-dns.pid \
+     --port=10531 --bind-interfaces --listen-address=192.168.31.2 --no-hosts --no-resolv \
+     --no-poll --local=/#/ --cache-size=0 \
+     --host-record=ctest.p01.ctest.srv.nintendo.net,192.168.31.2 \
+     --host-record=ctest.cdn.nintendo.net,192.168.31.2 ;;
+  http)
+    exec /usr/sbin/uhttpd -f -c /dev/null -p 192.168.31.2:18081 -D -S \
+     -h /usr/libexec/switch2-block/www -x /cgi-bin -I cgi-bin/ctest -E /cgi-bin/ctest ;;
+  *) exit 2 ;;
+esac
