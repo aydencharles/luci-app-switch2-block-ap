@@ -7,7 +7,10 @@ init=/etc/init.d/switch2-block
 error() { echo "$1" >&2; exit 1; }
 exec 9>/var/lock/switch2-block.lock
 flock -n 9 || error '另一次操作尚未完成，请稍后重试。'
-read -r marker state csv ps5 < "$cfg"
+read -r marker state csv ps5 lan < "$cfg"
+# The original four-field header always used the PS5-only policy.
+lan=${lan:-0}
+case "$lan" in 0|1) ;; *) error '内网互访配置无效。';; esac
 case "$marker $state" in '# on'|'# off') ;; *) error '配置头无效。';; esac
 revision() { sha256sum "$cfg" | cut -c1-24; }
 parse_list() {
@@ -54,6 +57,11 @@ each() {
 match_station() {
     echo "  ether saddr $mac counter jump console$suffix comment \"s2_seen$suffix\""
 }
+lan_rule() {
+    if [ "$lan" = 1 ]; then
+        echo "  ether type ip ip daddr 192.168.31.3-192.168.31.254 counter accept comment \"s2_lan$suffix\""
+    fi
+}
 client_chain() {
     cat <<RULES
  chain console$suffix {
@@ -62,6 +70,7 @@ client_chain() {
   ether type ip ip daddr 192.168.31.2 udp dport 53 accept
   ether type ip ip daddr 192.168.31.2 tcp dport { 53, 80 } accept
   ether type ip ip daddr $ps5 counter accept comment "s2_ps5$suffix"
+$(lan_rule)
   counter drop comment "s2_denied$suffix"
  }
 RULES
@@ -75,7 +84,7 @@ RULES
 }
 rules() {
     cat <<RULES
-# on $csv $ps5
+# on $csv $ps5 $lan
 destroy table bridge s2_ap
 table bridge s2_ap {
  chain station {
@@ -109,12 +118,12 @@ status() {
     if echo "$listeners" | grep -qE '192\.168\.31\.2:18081 +.*uhttpd'; then http=1; fi
     if [ -L /etc/rc.d/S18switch2-block ]; then startup=1; fi
     [ "$ps5" != - ] || ps5=''
-    printf '{"mode":"%s","ps5":"%s","dns":%d,"http":%d,"boot":%d,"revision":"%s",' \
-      "$state" "$ps5" "$dns" "$http" "$startup" "$(revision)"
+    printf '{"mode":"%s","ps5":"%s","dns":%d,"http":%d,"boot":%d,"lan":%d,"revision":"%s",' \
+      "$state" "$ps5" "$dns" "$http" "$startup" "$lan" "$(revision)"
     { nft list table bridge s2_ap 2>/dev/null || :; nft list table inet s2_ap 2>/dev/null || :; } |
-    awk -v devices="$macs" -v ps5="$ps5" -v state="$state" '
-    function metrics(a,b,c,d,e) {
-        printf "\"seen\":%.0f,\"allowed\":%.0f,\"blocked\":%.0f,\"queries\":%.0f,\"tests\":%.0f",a,b,c,d,e
+    awk -v devices="$macs" -v ps5="$ps5" -v state="$state" -v lan="$lan" '
+    function metrics(a,b,c,d,e,localpkts) {
+        printf "\"seen\":%.0f,\"allowed\":%.0f,\"blocked\":%.0f,\"queries\":%.0f,\"tests\":%.0f,\"localPackets\":%.0f",a,b,c,d,e,localpkts
     }
     /counter packets .*comment "s2_/ {
         key=$NF; gsub(/"/,"",key); line[key]=$0
@@ -129,21 +138,29 @@ status() {
             active=(index(line["s2_seen" id],m) && index(line["s2_seen" id],"jump console" id " ") &&
                     index(line["s2_ps5" id],"ip daddr " ps5 " ") && index(line["s2_denied" id],"drop comment") &&
                     index(line["s2_dns" id],m) && index(line["s2_tcp" id],m) && index(line["s2_http" id],m))
+            if(lan==1 && !index(line["s2_lan" id],"ip daddr 192.168.31.3-192.168.31.254 ")) active=0
+            if(lan==0 && line["s2_lan" id]!="") active=0
             if(!active) ok=0
             a=count["s2_seen" id]+0; b=count["s2_ps5" id]+0; c=count["s2_denied" id]+0
             d=count["s2_dns" id]+count["s2_tcp" id]; e=count["s2_http" id]+0
             printf "%s{\"mac\":\"%s\",\"rules\":%d,",(i>1?",":""),addr[i],active
-            metrics(a,b,c,d,e); printf "}"
+            localpkts=count["s2_lan" id]+0; totalLocal+=localpkts
+            metrics(a,b,c,d,e,localpkts); printf "}"
             ta+=a; tb+=b; tc+=c; td+=d; te+=e
         }
         printf "],\"mac\":\"%s\",\"rules\":%d,",addr[1],ok
-        metrics(ta,tb,tc,td,te); print "}"
+        metrics(ta,tb,tc,td,te,totalLocal); print "}"
     }'
 }
 parse_list
 case "$1" in
     status) status; exit 0 ;;
-    apply) [ "$#" = 4 ] && [ "$4" = "$(revision)" ] || error '配置或页面已更新。请重新加载页面再编辑。' ;;
+    apply)
+        { [ "$#" = 4 ] || [ "$#" = 5 ]; } && [ "$4" = "$(revision)" ] || error '配置或页面已更新。请重新加载页面再编辑。'
+        # Old clients must not silently turn LAN access on or off.
+        if [ "$#" = 5 ]; then
+            case "$5" in 0|1) lan=$5 ;; *) error '内网互访参数无效。';; esac
+        fi ;;
     disable) [ "$#" = 2 ] && [ "$2" = "$(revision)" ] || error '配置或页面已更新。请重新加载页面再编辑。' ;;
     *) exit 2 ;;
 esac
@@ -161,7 +178,7 @@ if [ "$1" = apply ]; then
     "$init" start 9>&- >/dev/null || error '检测服务启动失败，请保持主机离线。'
     sleep 1
 else
-    echo "# off $csv $ps5" > "$tmp"
+    echo "# off $csv $ps5 $lan" > "$tmp"
     "$init" stop 9>&- >/dev/null
     mv -f "$tmp" "$cfg"
     nft -f - <<'OFF'

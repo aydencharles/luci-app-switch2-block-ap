@@ -14,6 +14,7 @@ return view.extend({
     render: function(initial) {
         var list = E('div', { id:'s2-devices' });
         var ip = E('input', { 'class':'cbi-input-text', type:'text', maxlength:15, id:'s2ip', autocomplete:'off', placeholder:'192.168.31.x' });
+        var lan = E('input', { type:'checkbox', id:'s2lan' });
         var info = E('div', { 'aria-live':'polite' });
         var current = initial, busy = false, rows = [];
         function button(label, style) {
@@ -24,7 +25,7 @@ return view.extend({
         var refresh = button('刷新状态', 'neutral');
         var add = button('＋ 添加主机', 'add');
         function controls() {
-            save.disabled = refresh.disabled = ip.disabled = busy;
+            save.disabled = refresh.disabled = ip.disabled = lan.disabled = busy;
             add.disabled = busy || rows.length >= 8;
             stop.disabled = busy || current.mode !== 'on';
             rows.forEach(function(row, i) {
@@ -60,6 +61,7 @@ return view.extend({
             if (s.devices.length) s.devices.forEach(function(d) { appendRow(d.mac); });
             else appendRow('');
             ip.value = s.ps5;
+            lan.checked = s.lan === 1;
         }
         function warn(message) { ui.addNotification(null, E('p', {}, message), 'error'); }
         function field(label, input, help) {
@@ -78,18 +80,18 @@ return view.extend({
             var on = s.mode === 'on', ready = on && s.rules && s.dns && s.http && s.boot;
             var title = !on ? '未启用 · 尚未限制外网' : ready ? '规则与检测服务已就绪' : '保护不完整 · 请保持主机离线';
             var detail = !on ? '填写无线 MAC 和 PS5 地址后保存。未启用时，这个 Wi-Fi 可以访问互联网。' :
-                '已登记 ' + s.devices.length + ' 台主机，共用 PS5 ' + s.ps5 + '。' + (ready ? '请逐台核对下方计数。' : '请检查下方状态并重新保存。');
+                '已登记 ' + s.devices.length + ' 台主机，共用 PS5 ' + s.ps5 + '。' + (s.lan ? '允许内网互访。' : '仅放行 PS5 和必要服务。') + (ready ? '请逐台核对下方计数。' : '请检查下方状态并重新保存。');
             var items = [['桥接规则',s.rules],['专用 DNS',s.dns],['检测网页',s.http],['开机加载',s.boot]];
-            var stats = [tableRow(['无线 MAC','规则','主机发包','发往 PS5','已拦截','DNS 连接','检测网页连接'],true)];
+            var stats = [tableRow(['无线 MAC','规则','主机发包','发往 PS5','其他内网','已拦截','DNS 连接','检测网页连接'],true)];
             s.devices.forEach(function(d) {
-                stats.push(tableRow([d.mac, d.rules ? '已加载' : on ? '缺失' : '已停用', d.seen, d.allowed, d.blocked, d.queries, d.tests]));
+                stats.push(tableRow([d.mac, d.rules ? '已加载' : on ? '缺失' : '已停用', d.seen, d.allowed, d.localPackets || 0, d.blocked, d.queries, d.tests]));
             });
-            if (!s.devices.length) stats.push(tableRow(['尚未登记','—','—','—','—','—','—']));
+            if (!s.devices.length) stats.push(tableRow(['尚未登记','—','—','—','—','—','—','—']));
             info.replaceChildren(E('div', { 'class':'alert-message ' + (ready ? 'notice' : 'warning') }, [
                 E('strong', {}, title), E('div', {}, detail)
             ]), E('p', {}, items.map(function(a) { return a[0] + (a[1] ? ' ✓' : ' —'); }).join('　')),
-            E('div', {style:'overflow-x:auto'}, [E('div', { 'class':'table', style:'min-width:710px' }, stats)]),
-            E('p', {'class':'cbi-value-description'},'每台主机单独计数。前三个计数按数据包统计，后两个按新连接统计。重载规则后清零。'));
+            E('div', {style:'overflow-x:auto'}, [E('div', { 'class':'table', style:'min-width:790px' }, stats)]),
+            E('p', {'class':'cbi-value-description'},'其他内网统计发往普通内网设备的数据包，不含 PS5。DNS 和网页按新连接统计。重载后清零。'));
             controls();
         }
         function submit(args) {
@@ -123,7 +125,7 @@ return view.extend({
                 return warn('请输入 192.168.31.3 至 192.168.31.254 之间的 PS5 地址。');
             var lost = current.devices.map(function(d) { return d.mac; }).filter(function(m) { return macs.indexOf(m) < 0; });
             if (current.mode === 'on' && lost.length && !window.confirm('这些设备将失去保护，请确认已断开 Wi-Fi。\n' + lost.join('\n'))) return;
-            submit(['apply',macs.join(','),p,current.revision]);
+            submit(['apply',macs.join(','),p,current.revision,lan.checked ? '1' : '0']);
         };
         stop.onclick = function(){
             if (window.confirm('将停用全部主机的保护。请先断开它们的 Wi-Fi，确认停用？')) submit(['disable',current.revision]);
@@ -138,6 +140,7 @@ return view.extend({
                 E('h3',{},'局域网串流'),
                 field('主机无线 MAC',E('div',{id:'mac-group'},[list,add]),'每行一台，填写主机当前使用的无线 MAC。增删或替换地址后请保存。'),
                 field('共用 PS5 内网 IP',ip,'建议在主路由固定该地址。所有登记主机都可以访问该地址。PS5 自身的外网权限保持原样。'),
+                field('允许内网互访',lan,'对全部登记主机生效。勾选后可与 192.168.31.3 至 .254 双向直连。主路由和 AP 仍限必要服务，公网、IPv6 和自动发现仍受限。'),
                 E('div',{'class':'cbi-page-actions'},[stop,' ',save])
             ]),
             E('div',{'class':'cbi-section'},[
