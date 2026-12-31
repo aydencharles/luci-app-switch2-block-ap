@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="236" viewBox="0 0 1080 236" role="img" aria-labelledby="title desc">
+  <title id="title">Switch 2 · OpenWrt AP · PS5</title>
+  <desc id="desc">The AP checks the source MAC. Traffic to the selected PS5 is allowed. Other Internet traffic from that console is blocked. The AP answers the basic connection test locally.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="0.4">
+      <stop stop-color="#0b1728"/><stop offset="1" stop-color="#12283d"/>
+    </linearGradient>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1.1" fill="#accfe4" opacity=".13"/>
+    </pattern>
+  </defs>
+  <rect width="1080" height="236" rx="18" fill="url(#bg)"/>
+  <rect width="1080" height="236" rx="18" fill="url(#dots)"/>
+  <g fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M253 118H380m-10-8 10 8-10 8" stroke="#7dbfff"/>
+    <path d="M650 118h34q16 0 16-16V76q0-14 14-14h98m-10-8 10 8-10 8" stroke="#60e5bd"/>
+    <path d="M650 118h34q16 0 16 16v26q0 14 14 14h23m38 0h37" stroke="#ff968c" stroke-dasharray="6 6"/>
+    <circle cx="756" cy="174" r="13" stroke="#ff968c"/>
+    <path d="m751 169 10 10m0-10-10 10" stroke="#ff968c"/>
+    <rect x="32" y="67" width="221" height="102" rx="14" fill="#162e46" stroke="#37536d" stroke-width="1.5"/>
+    <rect x="382" y="51" width="268" height="134" rx="14" fill="#123659" stroke="#61b7ff" stroke-width="2"/>
+    <rect x="814" y="23" width="232" height="78" rx="14" fill="#103b3d" stroke="#2d806e" stroke-width="1.5"/>
+    <rect x="814" y="135" width="232" height="78" rx="14" fill="#3b2935" stroke="#80515a" stroke-width="1.5"/>
+    <g stroke="#87c9ff" transform="translate(54 100)">
+      <rect width="48" height="34" rx="8"/><rect x="12" y="5" width="24" height="24" rx="2" stroke-width="1.6"/>
+      <path d="M5 14h2m34 6h2M4 20h4m-2-2v4m35-8h2" stroke-width="2"/>
+    </g>
+    <g stroke="#9bd6ff" transform="translate(407 82)">
+      <path d="M4 18V4m38 14V4M14 1q9-8 18 0m-13 5q4-4 8 0"/>
+      <rect x="0" y="18" width="46" height="17" rx="5"/>
+      <path d="M9 26h2m6 0h2m13 0h5"/>
+    </g>
+    <g stroke="#60e5bd"><circle cx="853" cy="62" r="16"/><path d="m846 62 5 5 10-11"/></g>
+    <g stroke="#ffac9d" stroke-width="2.2"><circle cx="853" cy="174" r="17"/><ellipse cx="853" cy="174" rx="7" ry="17"/><path d="M836 174h34"/></g>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif" fill="#f5faff" font-size="23" font-weight="bold">
+    <text x="119" y="114">Switch 2</text>
+    <text x="469" y="105">OpenWrt AP</text>
+    <text x="887" y="58">PS5</text>
+    <text x="887" y="170">Internet</text>
+    <g font-size="16" font-weight="normal">
+      <text x="119" y="139" fill="#bfd5e9">Wi-Fi MAC</text>
+      <text x="316" y="102" fill="#a7d3ff" text-anchor="middle">Wi-Fi</text>
+      <text x="469" y="128" fill="#b9dcfb">Bridge filter</text>
+      <text x="516" y="162" text-anchor="middle" fill="#ceecff">Local DNS + HTTP</text>
+      <text x="887" y="81" fill="#86f6d5">LAN · IPv4</text>
+      <text x="887" y="193" fill="#ffb7ac">Blocked</text>
+    </g>
+  </g>
+</svg>
