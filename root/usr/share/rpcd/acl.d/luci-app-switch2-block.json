@@ -1,0 +1,16 @@
+{
+ "luci-app-switch2-block": {
+  "description": "Switch 2 local streaming on AX1800",
+  "read": {
+   "ubus": { "file": [ "exec" ] },
+   "file": { "/usr/libexec/switch2-block/control status": [ "exec" ] }
+  },
+  "write": {
+   "ubus": { "file": [ "exec" ] },
+   "file": {
+    "/usr/libexec/switch2-block/control apply *": [ "exec" ],
+    "/usr/libexec/switch2-block/control disable": [ "exec" ]
+   }
+  }
+ }
+}
