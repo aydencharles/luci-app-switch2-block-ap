@@ -1,5 +1,5 @@
 #!/bin/sh
-# Bridge policy and local service controller for a single wireless client.
+# Bridge policy and local service controller. The first client keeps the v0.1 rule names.
 set -eu
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 cfg=/etc/switch2-block/policy.nft
@@ -7,97 +7,161 @@ init=/etc/init.d/switch2-block
 error() { echo "$1" >&2; exit 1; }
 exec 9>/var/lock/switch2-block.lock
 flock -n 9 || error '另一次操作尚未完成，请稍后重试。'
-read -r marker state mac ps5 < "$cfg"
-[ "$marker" = '#' ] || error '配置头无效。'
-rules() {
+read -r marker state csv ps5 < "$cfg"
+case "$marker $state" in '# on'|'# off') ;; *) error '配置头无效。';; esac
+revision() { sha256sum "$cfg" | cut -c1-24; }
+parse_list() {
+    case "$csv" in
+        -) [ "$state $ps5" = 'off -' ] || error '设备列表为空。'; macs=''; return ;;
+        ''|,*|*,|*,,*|*[!0-9a-f:,]*) error 'MAC 列表格式无效。';;
+    esac
+    echo "$ps5" | grep -Eq '^192\.168\.31\.([3-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-4])$' || error '请填写 192.168.31.3 至 192.168.31.254 之间的 PS5 地址。'
+    macs=$(echo "$csv" | tr ',' ' ')
+    # Intentional splitting of the validated, whitespace-separated list.
+    # shellcheck disable=SC2086
+    set -- $macs
+    [ "$#" -le 8 ] || error '最多登记 8 个 MAC。'
+    checked=' '
+    for m do
+        [ "$m" != '00:00:00:00:00:00' ] && echo "$m" | grep -Eq '^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$' || error '请填写有效的无线单播 MAC 地址。'
+        case "$checked" in *" $m "*) error '请删除重复的 MAC 地址。';; esac
+        checked="$checked$m "
+    done
+}
+validate() {
+    case "$2" in *[!a-fA-F0-9:,-]*) error 'MAC 格式错误。';; esac
+    case "$3" in ''|*[!0-9.]*) error 'IP 格式错误。';; esac
+    csv=$(printf '%s' "$2" | tr 'A-F-' 'a-f:')
+    ps5=$3
+    parse_list
+    for m in $macs; do
+        if grep -qix "$m" /sys/class/net/*/address ||
+           ip neigh show dev br-lan | awk -v m="$m" -v p="$ps5" '($1=="192.168.31.1" || $1==p) && $3==m {hit=1} END {exit !hit}'; then
+            error '不能填写路由器或 PS5 的 MAC 地址。'
+        fi
+    done
+    ip -4 addr show dev br-lan | grep -q 'inet 192\.168\.31\.2/24' || error '管理网段已更改，请先检查。'
+}
+each() {
+    index=0
+    for mac in $macs; do
+        index=$((index + 1))
+        suffix="_$index"
+        if [ "$index" = 1 ]; then suffix=''; fi
+        "$1"
+    done
+}
+match_station() {
+    echo "  ether saddr $mac counter jump console$suffix comment \"s2_seen$suffix\""
+}
+client_chain() {
     cat <<RULES
-# on $mac $ps5
-destroy table bridge s2_ap
-table bridge s2_ap {
- chain station {
-  type filter hook prerouting priority -310; policy accept;
-  ether saddr $mac counter jump console comment "s2_seen"
- }
- chain console {
+ chain console$suffix {
   ether type arp accept
   ether type ip ip daddr { 255.255.255.255, 192.168.31.255, 192.168.31.1 } udp sport 68 udp dport 67 accept
   ether type ip ip daddr 192.168.31.2 udp dport 53 accept
   ether type ip ip daddr 192.168.31.2 tcp dport { 53, 80 } accept
-  ether type ip ip daddr $ps5 counter accept comment "s2_ps5"
-  counter drop comment "s2_denied"
+  ether type ip ip daddr $ps5 counter accept comment "s2_ps5$suffix"
+  counter drop comment "s2_denied$suffix"
  }
+RULES
+}
+redirect_client() {
+    cat <<RULES
+  ether saddr $mac ip daddr 192.168.31.2 udp dport 53 counter redirect to :10531 comment "s2_dns$suffix"
+  ether saddr $mac ip daddr 192.168.31.2 tcp dport 53 counter redirect to :10531 comment "s2_tcp$suffix"
+  ether saddr $mac ip daddr 192.168.31.2 tcp dport 80 counter redirect to :18081 comment "s2_http$suffix"
+RULES
+}
+rules() {
+    cat <<RULES
+# on $csv $ps5
+destroy table bridge s2_ap
+table bridge s2_ap {
+ chain station {
+  type filter hook prerouting priority -310; policy accept;
+$(each match_station)
+ }
+$(each client_chain)
 }
 destroy table inet s2_ap
 table inet s2_ap {
  chain local_check {
   type nat hook prerouting priority -104; policy accept;
-  ether saddr $mac ip daddr 192.168.31.2 udp dport 53 counter redirect to :10531 comment "s2_dns"
-  ether saddr $mac ip daddr 192.168.31.2 tcp dport 53 counter redirect to :10531 comment "s2_tcp"
-  ether saddr $mac ip daddr 192.168.31.2 tcp dport 80 counter redirect to :18081 comment "s2_http"
+$(each redirect_client)
  }
  chain local_input {
   type filter hook input priority -8; policy accept;
   iifname "lo" accept
-  ether saddr $mac tcp dport { 53, 80 } drop
-  ether saddr $mac udp dport 53 drop
-  ip daddr 192.168.31.2 ether saddr != $mac tcp dport { 10531, 18081 } drop
-  ip daddr 192.168.31.2 ether saddr != $mac udp dport 10531 drop
+  ether saddr { $csv } tcp dport { 53, 80 } drop
+  ether saddr { $csv } udp dport 53 drop
+  ip daddr 192.168.31.2 ether saddr != { $csv } tcp dport { 10531, 18081 } drop
+  ip daddr 192.168.31.2 ether saddr != { $csv } udp dport 10531 drop
  }
 }
 RULES
 }
-validate() {
-    case "$mac" in *[!0-9a-f:]*|00:00:00:00:00:00) error 'MAC 地址无效。';; esac
-    echo "$mac" | grep -Eq '^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$' || error '请填写 NS2 无线网卡的单播 MAC 地址。'
-    case "$ps5" in *[!0-9.]*) error 'IP 格式错误。';; esac
-    echo "$ps5" | grep -Eq '^192\.168\.31\.([3-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-4])$' || error 'PS5 地址必须在 192.168.31.3 至 192.168.31.254 之间。'
-    if grep -qix "$mac" /sys/class/net/*/address || ip neigh show dev br-lan | awk -v m="$mac" -v p="$ps5" '($1=="192.168.31.1" || $1==p) && $3==m {hit=1} END {exit !hit}'; then
-        error '不能填写路由器或 PS5 的 MAC 地址。'
-    fi
-    ip -4 addr show dev br-lan | grep -q 'inet 192\.168\.31\.2/24' || error '管理网段已更改，请先检查。'
-}
-count() { printf '%s\n' "$all" | awk -v key="\"$1\"" '$NF==key {for(i=1;i<=NF;i++) if ($i=="packets") n+=$(i+1)} END {printf "%.0f",n+0}'; }
 status() {
-    all="$(nft list table bridge s2_ap 2>/dev/null || :; nft list table inet s2_ap 2>/dev/null || :)"
-    loaded=0; dns=0; http=0; startup=0
-    if [ "$state" = on ] && echo "$all" | grep -F "ether saddr $mac " | grep -q s2_seen &&
-        echo "$all" | grep -F "ip daddr $ps5 " | grep -q s2_ps5 && echo "$all" | grep -q 'drop comment "s2_denied"' &&
-        echo "$all" | grep -q s2_dns && echo "$all" | grep -q s2_http; then loaded=1; fi
+    dns=0; http=0; startup=0
     listeners="$(netstat -lntup 2>/dev/null || :)"
     if echo "$listeners" | grep -E '192\.168\.31\.2:10531 +.*dnsmasq' | grep -q '^udp' &&
        echo "$listeners" | grep -E '192\.168\.31\.2:10531 +.*dnsmasq' | grep -q '^tcp'; then dns=1; fi
     if echo "$listeners" | grep -qE '192\.168\.31\.2:18081 +.*uhttpd'; then http=1; fi
     if [ -L /etc/rc.d/S18switch2-block ]; then startup=1; fi
-    [ "$mac" != - ] || mac=''
     [ "$ps5" != - ] || ps5=''
-    printf '{"mode":"%s","mac":"%s","ps5":"%s","rules":%d,"dns":%d,"http":%d,"boot":%d,"seen":%s,"allowed":%s,"blocked":%s,"queries":%s,"tests":%s}\n' \
-      "$state" "$mac" "$ps5" "$loaded" "$dns" "$http" "$startup" "$(count s2_seen)" "$(count s2_ps5)" "$(count s2_denied)" "$(( $(count s2_dns) + $(count s2_tcp) ))" "$(count s2_http)"
+    printf '{"mode":"%s","ps5":"%s","dns":%d,"http":%d,"boot":%d,"revision":"%s",' \
+      "$state" "$ps5" "$dns" "$http" "$startup" "$(revision)"
+    { nft list table bridge s2_ap 2>/dev/null || :; nft list table inet s2_ap 2>/dev/null || :; } |
+    awk -v devices="$macs" -v ps5="$ps5" -v state="$state" '
+    function metrics(a,b,c,d,e) {
+        printf "\"seen\":%.0f,\"allowed\":%.0f,\"blocked\":%.0f,\"queries\":%.0f,\"tests\":%.0f",a,b,c,d,e
+    }
+    /counter packets .*comment "s2_/ {
+        key=$NF; gsub(/"/,"",key); line[key]=$0
+        for(k=1;k<=NF;k++) if($k=="packets") count[key]=$(k+1)+0
+    }
+    END {
+        n=split(devices,addr," "); ok=(state=="on" && n>0)
+        printf "\"devices\":["
+        for(i=1;i<=n;i++) {
+            id=(i==1?"":"_" i)
+            m="ether saddr " addr[i] " "
+            active=(index(line["s2_seen" id],m) && index(line["s2_seen" id],"jump console" id " ") &&
+                    index(line["s2_ps5" id],"ip daddr " ps5 " ") && index(line["s2_denied" id],"drop comment") &&
+                    index(line["s2_dns" id],m) && index(line["s2_tcp" id],m) && index(line["s2_http" id],m))
+            if(!active) ok=0
+            a=count["s2_seen" id]+0; b=count["s2_ps5" id]+0; c=count["s2_denied" id]+0
+            d=count["s2_dns" id]+count["s2_tcp" id]; e=count["s2_http" id]+0
+            printf "%s{\"mac\":\"%s\",\"rules\":%d,",(i>1?",":""),addr[i],active
+            metrics(a,b,c,d,e); printf "}"
+            ta+=a; tb+=b; tc+=c; td+=d; te+=e
+        }
+        printf "],\"mac\":\"%s\",\"rules\":%d,",addr[1],ok
+        metrics(ta,tb,tc,td,te); print "}"
+    }'
 }
+parse_list
 case "$1" in
- status) status; exit 0 ;;
- apply|disable) ;;
- *) exit 2 ;;
+    status) status; exit 0 ;;
+    apply) [ "$#" = 4 ] && [ "$4" = "$(revision)" ] || error '配置或页面已更新。请重新加载页面再编辑。' ;;
+    disable) [ "$#" = 2 ] && [ "$2" = "$(revision)" ] || error '配置或页面已更新。请重新加载页面再编辑。' ;;
+    *) exit 2 ;;
 esac
 umask 077
 tmp=$(mktemp /etc/switch2-block/.next.XXXXXX)
 trap 'rm -f "$tmp"' EXIT
 if [ "$1" = apply ]; then
-    [ "$#" = 3 ] || exit 2
-    case "$2" in *[!a-fA-F0-9:-]*) error 'MAC 格式错误。';; esac
-    mac="$(printf '%s' "$2" | tr 'A-F-' 'a-f:')"
-    ps5="$3"
-    validate
+    validate "$@"
     if [ "$state" != on ] && netstat -lntu | grep -qE ':(10531|18081) '; then error '检测服务端口被占用。'; fi
     rules > "$tmp"
     nft -c -f "$tmp" || error '内核规则检查失败，未更新。'
     nft -f "$tmp" || error '规则未生效，原规则保留。'
     mv -f "$tmp" "$cfg" || error '规则仅临时生效，保存失败。'
     state=on
-    "$init" start 9>&- >/dev/null || error '检测服务启动失败，请保持 NS2 离线。'
+    "$init" start 9>&- >/dev/null || error '检测服务启动失败，请保持主机离线。'
     sleep 1
 else
-    [ "$#" = 1 ] || exit 2
-    echo "# off $mac $ps5" > "$tmp"
+    echo "# off $csv $ps5" > "$tmp"
     "$init" stop 9>&- >/dev/null
     mv -f "$tmp" "$cfg"
     nft -f - <<'OFF'

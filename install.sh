@@ -17,6 +17,41 @@ paths='./etc/init.d/switch2-block
 ./www/luci-static/resources/view/switch2-block/main.js'
 [ "$(cat ./etc/switch2-block/policy.nft)" = '# off - -' ] || exit 1
 for p in $paths; do [ -f "$p" ] && [ ! -L "$p" ] || exit 1; done
+# The multi-device update only replaces the controller, its ACL and the LuCI view.
+# Keep the existing policy and active nftables counters until the next explicit save.
+if [ "${2:-}" = "--upgrade" ]; then
+    files="$check /usr/share/rpcd/acl.d/luci-app-switch2-block.json /www/luci-static/resources/view/switch2-block/main.js"
+    policy=/etc/switch2-block/policy.nft
+    [ -s "$policy" ] && [ -x "$check" ] || exit 1
+    for f in /etc/init.d/switch2-block /usr/libexec/switch2-block/serve /usr/libexec/switch2-block/www/cgi-bin/ctest /usr/share/nftables.d/ruleset-post/92-switch2-block.nft; do
+        cmp ".$f" "$f" || { echo "Incompatible installation: $f" >&2; exit 1; }
+    done
+    ".$check" status >/dev/null
+    fw4 check
+    backup=$(mktemp -d /tmp/switch2-rollback.XXXXXX)
+    for f in $files; do
+        [ -f "$f" ] && [ ! -L "$f" ] || exit 1
+        cp -p "$f" "$backup/"
+    done
+    rollback() {
+        for f in $files; do
+            cp -p "$backup/${f##*/}" "$f"
+            rm -f "$f.new.$$"
+        done
+        /etc/init.d/rpcd reload
+    }
+    trap rollback EXIT
+    for f in $files; do
+        cp -p ".$f" "$f.new.$$"
+        mv -f "$f.new.$$" "$f"
+    done
+    "$check" status >/dev/null
+    rm -f /tmp/luci-indexcache.*.json
+    /etc/init.d/rpcd reload
+    trap - EXIT
+    echo "Updated. Backup: $backup"
+    exit 0
+fi
 for p in $paths; do dst=$(echo "$p" | cut -c2-); if [ -e "$dst" ] || [ -L "$dst" ]; then echo "Exists: $dst"; exit 1; fi; done
 [ ! -e /etc/config/switch2-block ] || exit 1
 [ "$(nft list tables | grep -c ' s2_ap$' || :)" = 0 ] || exit 1

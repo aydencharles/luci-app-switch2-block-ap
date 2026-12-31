@@ -9,7 +9,7 @@
    "ubus": { "file": [ "exec" ] },
    "file": {
     "/usr/libexec/switch2-block/control apply *": [ "exec" ],
-    "/usr/libexec/switch2-block/control disable": [ "exec" ]
+    "/usr/libexec/switch2-block/control disable *": [ "exec" ]
    }
   }
  }
