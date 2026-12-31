@@ -2,7 +2,7 @@
 
 # Switch 2 LAN Guard
 
-**Keep local PS5 streaming available while restricting Internet access for one Switch 2 on a bridged OpenWrt access point.**
+**Keep local PS5 streaming available while restricting Internet access for up to eight consoles on a bridged OpenWrt access point.**
 
 [简体中文](README.md) · **English**
 
@@ -14,7 +14,7 @@
 
 **Original project credit**　Thanks to [@xbcyl813](https://github.com/xbcyl813) for [luci-app-switch2-block](https://github.com/xbcyl813/luci-app-switch2-block/tree/v1.0.7). Its local connectivity check and LuCI menu inspired this project. This edition implements its own filtering, service management and interface for bridged access points.
 
-When the main router provides the gateway and DHCP, Wi-Fi traffic can cross the AP at Layer 2. This plugin matches a single source MAC as packets enter the bridge. It keeps the existing Ethernet ports and subnet intact and leaves the PS5, NAS and other devices’ Internet policies unchanged.
+When the main router provides the gateway and DHCP, Wi-Fi traffic can cross the AP at Layer 2. This plugin matches and counts traffic by source MAC as packets enter the bridge. It keeps the existing Ethernet ports and subnet intact and leaves the PS5, NAS and other devices’ Internet policies unchanged.
 
 > [!WARNING]
 > **Protection starts disabled.** Tests on the AX1800 covered LuCI, loading and removing rules, blocking selected LAN test packets, and local DNS and HTTP replies. End-to-end console streaming, Internet isolation and protection after reboot still need hardware verification. Disconnect the main router’s Internet uplink for initial setup. Keep the AP connected to the LAN.
@@ -51,14 +51,22 @@ ssh root@192.168.31.2 'cd /tmp/switch2-block-src && sh install.sh root'
 
 Refresh LuCI or sign in again. The script installs files directly and registers a startup service. No APK entry appears in the package manager. Keep the local source directory for removal.
 
+### Upgrade from the single-device edition
+
+Copy the new files as above and replace the last install command with the following command. This preserves the registered MAC, PS5 address, active rules and counters. Hard-refresh LuCI before editing the list.
+
+```sh
+ssh root@192.168.31.2 'cd /tmp/switch2-block-src && sh install.sh root --upgrade'
+```
+
 ## Setup
 
-Open **Network → Switch 2 联网保护** in LuCI. The interface is in Chinese. The screenshot shows the initial state with protection disabled.
+Open **Network → Switch 2 联网保护** in LuCI. The interface is in Chinese. The screenshot shows two sample entries before saving.
 
-![LuCI setup form with fields for the Switch 2 wireless MAC and PS5 LAN IP](docs/images/setup.png)
+![LuCI setup form with two wireless MACs sharing one PS5 LAN IP](docs/images/setup.png)
 
-1. Keep the console offline. In **NS2 无线 MAC**, enter the console’s Wi-Fi MAC. Check that it belongs to the wireless adapter. The dock, router and management computer have different addresses.
-2. In **PS5 内网 IP**, enter the reserved PS5 IPv4 address. Click **保存并启用** (Save and enable). Replacing the registered MAC removes protection from the previous device.
+1. Keep the consoles offline. Enter the first Wi-Fi MAC under **主机无线 MAC** and click **＋ 添加主机** (Add console) for each additional device. Enter up to eight unique MAC addresses. Keep the management computer off the list.
+2. Enter the reserved PS5 IPv4 address under **共用 PS5 内网 IP**. Click **保存并启用** (Save and enable). Check the rule status for each MAC. Removing or replacing an address and saving ends protection for that address. The devices share a PS5 destination and have independent counters.
 3. With the Internet uplink disconnected and the LAN active, check all four indicators for bridge rules, dedicated DNS, the test page and startup.
 4. Connect the Switch 2 to this AP. Leave IP assignment automatic and set both DNS fields manually to `192.168.31.2`. Enter the PS5 address manually in the streaming client. The rules block discovery broadcasts.
 
@@ -75,9 +83,9 @@ Run a basic connection test, then click **刷新状态** (Refresh status). The e
 | **发往 PS5** (packets to PS5) stays at zero | Compare the current PS5 IPv4 address with the address in the streaming client. |
 | **已拦截** (dropped packets) increases | Traffic is hitting the drop rule. Verify public IPv4 and IPv6 separately. |
 
-The first three columns count packets. The last two count new connections. Reloading the rules resets the counters. A successful basic connection test confirms a local response only. Speed and NAT tests may still fail.
+The first three counters in each row count packets. The last two count new connections. Reloading the rules resets the counters. A successful basic connection test confirms a local response only. Speed and NAT tests may still fail.
 
-**Check Internet isolation.** Disconnect the Switch 2. Temporarily register a test device’s MAC for this Wi-Fi network. Disable cellular data and other connections. Restore the uplink and check that previously working direct public IPv4 connections, external DNS and public IPv6 connections (where available) fail. Confirm the drop count increases and the PS5 remains reachable. Disconnect the uplink again, restore the console’s MAC and check that packets match before deciding whether to reconnect the Internet.
+**Check Internet isolation.** Disconnect all consoles. Keep their entries and add a separate row for a test device’s MAC on this Wi-Fi network. Disable cellular data and other connections. Restore the uplink and check that previously working direct public IPv4 connections, external DNS and public IPv6 connections (where available) fail. Confirm the drop count increases and the PS5 remains reachable. Disconnect the uplink again, remove the test device, save and check each console’s counters before deciding whether to reconnect the Internet.
 
 <details>
 <summary><strong>How does filtering work, and what can bypass it?</strong></summary>
@@ -90,7 +98,7 @@ The first three columns count packets. The last two count new connections. Reloa
 
 ## Uninstall
 
-Disconnect the Switch 2 from Wi-Fi and click **停用保护** (Disable protection) in LuCI. From the source directory on your computer, run the following command.
+Disconnect all registered consoles from Wi-Fi and click **停用全部保护** (Disable protection for all devices) in LuCI. From the source directory on your computer, run the following command.
 
 ```sh
 ssh root@192.168.31.2 sh < uninstall.sh
